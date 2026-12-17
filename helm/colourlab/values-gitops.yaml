@@ -1,9 +1,7 @@
 # Replace repository and tag using the Day 4 guide; commit only public configuration.
 image:
-  repository: registry.gitlab.com/REPLACE_GROUP/REPLACE_PROJECT
-  tag: REPLACE_COMMIT_SHA
-imagePullSecrets:
-  - name: gitlab-registry
+  repository: rahees9983/rkapp
+  tag: "5c7ae4bd652e791b9c304736448ea7907f188ed3"
 service:
   type: NodePort
   nodePort: 30082
