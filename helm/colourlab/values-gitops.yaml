@@ -1,7 +1,7 @@
 # Replace repository and tag using the Day 4 guide; commit only public configuration.
 image:
   repository: rahees9983/rkapp
-  tag: "5c7ae4bd652e791b9c304736448ea7907f188ed3"
+  tag: "c8c3f3d5b6f1ec446347ba3a7b8ba0747efce3ef"
 service:
   type: NodePort
   nodePort: 30082
