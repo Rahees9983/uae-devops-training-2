@@ -6,7 +6,7 @@ metadata:
 data:
   APP_TITLE: "UAE DevOps Colour Lab"
   WELCOME_MESSAGE: "Hello from a Kubernetes ConfigMap!"
-  THEME_COLOR: "blue"
+  THEME_COLOR: "green"
   APP_ENV: "training"
   RELEASE_TRACK: "stable"
   FEATURE_BANNER: "true"
