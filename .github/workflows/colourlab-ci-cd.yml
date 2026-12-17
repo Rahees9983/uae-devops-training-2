@@ -1,0 +1,83 @@
+name: Colour Lab CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Validate Helm chart
+        run: |
+          helm lint ./helm/colourlab --strict
+          helm lint ./helm/colourlab --strict -f helm/colourlab/values-staging.yaml
+          helm lint ./helm/colourlab --strict -f helm/colourlab/values-gitops.yaml
+          helm template colourlab ./helm/colourlab -f helm/colourlab/values-gitops.yaml >/dev/null
+      - name: Build container
+        run: docker build --tag "colourlab:$GITHUB_SHA" ./python-app
+      - name: Smoke test
+        run: |
+          container=$(docker run -d -p 127.0.0.1:18080:8080 "colourlab:$GITHUB_SHA")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:18080/healthz; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$container"
+          exit 1
+      - name: Publish commit-tagged image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker tag "colourlab:$GITHUB_SHA" "$DOCKERHUB_USERNAME/rkapp:$GITHUB_SHA"
+          docker push "$DOCKERHUB_USERNAME/rkapp:$GITHUB_SHA"
+
+  promote:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: colourlab-gitops-promotion
+    steps:
+      - uses: actions/checkout@v6
+      - name: Update the Argo CD Helm values
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          git fetch origin main
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo 'Skipping promotion because main has moved.'
+            exit 0
+          fi
+          sed -i -E \
+            -e "s|^  repository:.*|  repository: $DOCKERHUB_USERNAME/rkapp|" \
+            -e "s|^  tag:.*|  tag: \"$GITHUB_SHA\"|" \
+            helm/colourlab/values-gitops.yaml
+          # The image is published to Docker Hub, so remove the sample GitLab pull secret.
+          sed -i -E '/^imagePullSecrets:/d; /^  - name: gitlab-registry$/d' helm/colourlab/values-gitops.yaml
+          git add helm/colourlab/values-gitops.yaml
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Deploy Colour Lab image $GITHUB_SHA"
+          git push origin HEAD:main
